@@ -24,7 +24,7 @@
             <a href="{{ url_for('profile') }}">Profile</a>
             <button type="button" class="theme-toggle" id="theme-toggle">Dark mode</button>
             {% if session.get('is_admin') %}<a href="{{ url_for('admin') }}">Admin</a>{% endif %}
-            <a href="{{ url_for('logout') }}">Log out</a>
+            <form method="POST" action="{{ url_for('logout') }}" class="logout-form"><button type="submit" class="nav-link-button">Log out</button></form>
         </div>
     </nav>
 
