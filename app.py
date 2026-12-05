@@ -1,11 +1,14 @@
 import os
 import secrets
 import sqlite3
+import re
 from urllib.parse import urlsplit
 from functools import wraps
 from pathlib import Path
 
 from flask import Flask, flash, g, jsonify, redirect, render_template, render_template_string, request, send_from_directory, session, url_for
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
@@ -17,6 +20,7 @@ except ImportError:
     dict_row = None
 
 app = Flask(__name__)
+limiter = Limiter(get_remote_address, app=app, default_limits=[], storage_uri=os.environ.get('RATELIMIT_STORAGE_URI', 'memory://'))
 APP_DIR = Path(__file__).resolve().parent
 UPLOAD_FOLDER = Path(os.environ.get('UPLOAD_PATH', str(APP_DIR / 'uploads')))
 PRIVATE_UPLOAD_FOLDER = Path(os.environ.get('PRIVATE_UPLOAD_PATH', str(APP_DIR / 'private_uploads')))
@@ -82,6 +86,7 @@ def get_db():
         else:
             db = sqlite3.connect(app.config['DATABASE'])
             db.row_factory = sqlite3.Row
+            db.execute('PRAGMA foreign_keys = ON')
         g._database = db
     return db
 
@@ -515,6 +520,7 @@ def index():
 
 
 @app.route('/signup', methods=['GET', 'POST'])
+@limiter.limit('5 per minute', methods=['POST'])
 def signup():
     if request.method == 'POST':
         full_name = request.form.get('full_name', '').strip()
@@ -525,6 +531,14 @@ def signup():
 
         if not full_name or not username or not email or not password:
             flash('Please fill in all fields.', 'error')
+            return render_template('index.html')
+
+        if len(full_name) > 80 or not re.fullmatch(r'[a-z0-9_.]{3,30}', username):
+            flash('Use a name of 80 characters or fewer and a username of 3-30 letters, numbers, dots, or underscores.', 'error')
+            return render_template('index.html')
+
+        if len(email) > 254 or not re.fullmatch(r'[^@\\s]+@[^@\\s]+\\.[^@\\s]+', email):
+            flash('Enter a valid email address.', 'error')
             return render_template('index.html')
 
         if len(password) < 12 or len(password) > 128:
@@ -564,6 +578,7 @@ def signup():
 
 
 @app.route('/login', methods=['GET', 'POST'])
+@limiter.limit('10 per minute', methods=['POST'])
 def login():
     if request.method == 'POST':
         username = request.form.get('username', '').strip()
@@ -585,6 +600,7 @@ def login():
 
 
 @app.route('/forgot-password', methods=['GET', 'POST'])
+@limiter.limit('3 per minute', methods=['POST'])
 def forgot_password():
     # Never allow password changes based only on a public username.
     # A verified email reset flow must be configured before enabling resets.
