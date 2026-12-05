@@ -11,8 +11,8 @@ def test_like_and_comment_are_supported():
             'full_name': 'Tester User',
             'username': 'tester',
             'email': 'tester@example.com',
-            'password': 'secret123',
-            'confirm_password': 'secret123',
+            'password': 'secret123456',
+            'confirm_password': 'secret123456',
         },
         follow_redirects=True,
     )
