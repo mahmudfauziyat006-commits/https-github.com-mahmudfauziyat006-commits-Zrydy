@@ -8,6 +8,7 @@ from app import app
 @pytest.fixture
 def client(tmp_path):
     app.config['TESTING'] = True
+    app.config['RATELIMIT_ENABLED'] = False
     app.config['DATABASE'] = str(tmp_path / 'interactive.db')
     with app.test_client() as client:
         from app import init_db
