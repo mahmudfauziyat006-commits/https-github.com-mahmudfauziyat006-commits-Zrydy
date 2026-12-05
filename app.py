@@ -314,8 +314,13 @@ def get_user_by_id(user_id):
 def get_all_users():
     db = get_db()
     return db.execute(
-        'SELECT id, full_name, username, profile_picture FROM users WHERE id != ? ORDER BY username',
-        (session['user_id'],),
+        '''SELECT id, full_name, username, profile_picture FROM users
+           WHERE id != ? AND NOT EXISTS (
+               SELECT 1 FROM blocks b WHERE
+               (b.blocker_id = ? AND b.blocked_id = users.id) OR
+               (b.blocker_id = users.id AND b.blocked_id = ?)
+           ) ORDER BY username''',
+        (session['user_id'], session['user_id'], session['user_id']),
     ).fetchall()
 
 
@@ -483,6 +488,11 @@ def uploaded_message_file(filename):
     message = get_db().execute(
         '''SELECT media_type FROM messages
            WHERE media_path = ? AND (sender_id = ? OR recipient_id = ?)
+             AND NOT EXISTS (
+                 SELECT 1 FROM blocks b WHERE
+                 (b.blocker_id = messages.sender_id AND b.blocked_id = messages.recipient_id) OR
+                 (b.blocker_id = messages.recipient_id AND b.blocked_id = messages.sender_id)
+             )
            LIMIT 1''',
         (filename, session['user_id'], session['user_id']),
     ).fetchone()
@@ -700,10 +710,14 @@ def messages():
                OR (m2.sender_id = u.id AND m2.recipient_id = ?)
             ORDER BY m2.created_at DESC, m2.id DESC LIMIT 1
         )
-        WHERE u.id != ?
+        WHERE u.id != ? AND NOT EXISTS (
+            SELECT 1 FROM blocks b WHERE
+            (b.blocker_id = ? AND b.blocked_id = u.id) OR
+            (b.blocker_id = u.id AND b.blocked_id = ?)
+        )
         ORDER BY m.created_at DESC
         ''',
-        (session['user_id'], session['user_id'], session['user_id']),
+        (session['user_id'], session['user_id'], session['user_id'], session['user_id'], session['user_id']),
     ).fetchall()
     groups = db.execute(
         '''
@@ -869,6 +883,12 @@ def conversation(user_id):
 @login_required
 def toggle_like(post_id):
     db = get_db()
+    post_owner = db.execute('SELECT user_id FROM posts WHERE id = ?', (post_id,)).fetchone()
+    if post_owner is None or db.execute(
+        'SELECT 1 FROM blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)',
+        (session['user_id'], post_owner['user_id'], post_owner['user_id'], session['user_id']),
+    ).fetchone():
+        return ('Post unavailable.', 404)
     existing = db.execute(
         'SELECT id FROM likes WHERE user_id = ? AND post_id = ?',
         (session['user_id'], post_id),
@@ -894,6 +914,12 @@ def add_comment(post_id):
     comment = request.form.get('comment', '').strip()
     if comment:
         db = get_db()
+        post_owner = db.execute('SELECT user_id FROM posts WHERE id = ?', (post_id,)).fetchone()
+        if post_owner is None or db.execute(
+            'SELECT 1 FROM blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)',
+            (session['user_id'], post_owner['user_id'], post_owner['user_id'], session['user_id']),
+        ).fetchone():
+            return ('Post unavailable.', 404)
         db.execute(
             'INSERT INTO comments (post_id, user_id, body) VALUES (?, ?, ?)',
             (post_id, session['user_id'], comment),
