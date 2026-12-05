@@ -152,4 +152,4 @@ def test_user_can_create_post_in_feed(client):
 
     assert response.status_code == 200
     assert b'A new social post' in response.data
-    assert b'profile.jpg' in response.data or b'uploaded' in response.data.lower()
+    assert b'/uploads/' in response.data
