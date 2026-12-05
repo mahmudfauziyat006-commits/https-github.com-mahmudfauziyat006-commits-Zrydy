@@ -8,6 +8,7 @@ from app import app
 @pytest.fixture
 def client(tmp_path):
     app.config['TESTING'] = True
+    app.config['RATELIMIT_ENABLED'] = False
     app.config['DATABASE'] = str(tmp_path / 'users.db')
     app.config['SECRET_KEY'] = 'test-secret-key'
     from app import init_db
