@@ -9,7 +9,7 @@
 <body class="social-body">
     <nav class="topbar">
         <a class="brand" href="{{ url_for('dashboard') }}">zrydy</a>
-        <div class="nav-actions"><a href="{{ url_for('dashboard') }}">Feed</a><a href="{{ url_for('profile') }}">Profile</a><a href="{{ url_for('logout') }}">Log out</a></div>
+        <div class="nav-actions"><a href="{{ url_for('dashboard') }}">Feed</a><a href="{{ url_for('profile') }}">Profile</a><form method="POST" action="{{ url_for('logout') }}" class="logout-form"><button type="submit" class="nav-link-button">Log out</button></form></div>
     </nav>
     <main class="messages-layout">
         <section class="message-panel">
