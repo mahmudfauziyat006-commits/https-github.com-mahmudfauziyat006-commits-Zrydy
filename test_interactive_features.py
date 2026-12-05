@@ -120,7 +120,7 @@ def test_follow_notification_feed_modes_and_block(client):
     following = client.get('/dashboard?feed=following')
     assert b'Creator only post' in following.data
 
-    blocked = client.post('/user/2/block', follow_redirects=True)
+    blocked = client.post('/user/1/block', follow_redirects=True)
     assert blocked.status_code == 200
     following_after_block = client.get('/dashboard?feed=following')
     assert b'Creator only post' not in following_after_block.data
