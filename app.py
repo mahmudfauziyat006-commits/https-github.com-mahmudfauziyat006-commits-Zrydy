@@ -139,10 +139,7 @@ def init_postgres_db():
     db.execute("ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_path TEXT DEFAULT ''")
     db.execute("ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_type TEXT DEFAULT 'text'")
     db.execute('ALTER TABLE messages ADD COLUMN IF NOT EXISTS is_read INTEGER NOT NULL DEFAULT 0')
-    db.commit()
-
-
-def init_db():
+    db.execute(\n        'UPDATE users SET is_admin = 0, password_hash = ? WHERE username = ? AND email = ?',\n        (generate_password_hash(secrets.token_urlsafe(48)), 'admin', 'admin@zrydy.com'),\n    )\n    db.commit()\n\n\ndef init_db():
     with app.app_context():
         if app.config['DATABASE_URL']:
             init_postgres_db()
@@ -274,10 +271,7 @@ def init_db():
             is_read INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )''')
 
-        db.commit()
-
-
-def get_user_by_username(username):
+        db.execute(\n            'UPDATE users SET is_admin = 0, password_hash = ? WHERE username = ? AND email = ?',\n            (generate_password_hash(secrets.token_urlsafe(48)), 'admin', 'admin@zrydy.com'),\n        )\n        db.commit()\n\n\ndef get_user_by_username(username):
     db = get_db()
     return db.execute(
         'SELECT * FROM users WHERE LOWER(username) = LOWER(?)',
@@ -454,17 +448,14 @@ def uploaded_message_file(filename):
     if not safe_filename or safe_filename != filename:
         return ('Not found', 404)
     message = get_db().execute(
-        '''SELECT 1 FROM messages
+        '''SELECT media_type FROM messages
            WHERE media_path = ? AND (sender_id = ? OR recipient_id = ?)
            LIMIT 1''',
         (filename, session['user_id'], session['user_id']),
     ).fetchone()
     if message is None:
         return ('Not found', 404)
-    return send_from_directory(
-        app.config['PRIVATE_UPLOAD_FOLDER'], filename,
-        as_attachment=True, max_age=0,
-    )
+    response = send_from_directory(\n        app.config['PRIVATE_UPLOAD_FOLDER'], filename,\n        as_attachment=message['media_type'] == 'file', max_age=0,\n    )\n    response.headers['Cache-Control'] = 'private, no-store'\n    response.headers['X-Content-Type-Options'] = 'nosniff'\n    return response
 
 
 @app.route('/')
