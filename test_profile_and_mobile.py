@@ -24,8 +24,8 @@ def test_profile_allows_username_and_account_updates(client):
         'full_name': 'Jane Doe',
         'username': 'janedoe',
         'email': 'jane@example.com',
-        'password': 'secret123',
-        'confirm_password': 'secret123',
+        'password': 'secret123456',
+        'confirm_password': 'secret123456',
     }, follow_redirects=True)
 
     response = client.get('/profile')

@@ -20,8 +20,8 @@ def signup(client, full_name, username, email):
         'full_name': full_name,
         'username': username,
         'email': email,
-        'password': 'secret123',
-        'confirm_password': 'secret123',
+        'password': 'secret123456',
+        'confirm_password': 'secret123456',
     }, follow_redirects=True)
 
 
@@ -81,10 +81,10 @@ def test_unread_notification_and_media_message(client):
     client.get('/logout')
     signup(client, 'Receiver User', 'receiver', 'receiver@example.com')
     client.get('/logout')
-    client.post('/login', data={'username': 'sender', 'password': 'secret123'})
+    client.post('/login', data={'username': 'sender', 'password': 'secret123456'})
 
     response = client.post(
-        '/messages/3',
+        '/messages/2',
         data={'body': 'Photo for you', 'media': (io.BytesIO(b'image-bytes'), 'photo.jpg')},
         content_type='multipart/form-data',
         follow_redirects=True,
@@ -92,13 +92,13 @@ def test_unread_notification_and_media_message(client):
     assert response.status_code == 200
 
     client.get('/logout')
-    client.post('/login', data={'username': 'receiver', 'password': 'secret123'})
+    client.post('/login', data={'username': 'receiver', 'password': 'secret123456'})
     notification = client.get('/notifications')
     assert notification.status_code == 200
     assert notification.json['count'] == 1
-    chat = client.get('/messages/2')
+    chat = client.get('/messages/1')
     assert b'Photo for you' in chat.data
-    assert b'photo.jpg' in chat.data
+    assert b'/message-uploads/' in chat.data
 
 
 def test_follow_notification_feed_modes_and_block(client):
@@ -107,20 +107,20 @@ def test_follow_notification_feed_modes_and_block(client):
     client.get('/logout')
     signup(client, 'Follower User', 'follower', 'follower@example.com')
 
-    follow = client.post('/user/2/follow', follow_redirects=True)
+    follow = client.post('/user/1/follow', follow_redirects=True)
     assert follow.status_code == 200
     client.get('/logout')
-    client.post('/login', data={'username': 'creator', 'password': 'secret123'})
+    client.post('/login', data={'username': 'creator', 'password': 'secret123456'})
     alerts = client.get('/notifications').json
     assert alerts['count'] == 1
     assert 'following' in alerts['notifications'][0]['body']
 
     client.get('/logout')
-    client.post('/login', data={'username': 'follower', 'password': 'secret123'})
+    client.post('/login', data={'username': 'follower', 'password': 'secret123456'})
     following = client.get('/dashboard?feed=following')
     assert b'Creator only post' in following.data
 
-    blocked = client.post('/user/2/block', follow_redirects=True)
+    blocked = client.post('/user/1/block', follow_redirects=True)
     assert blocked.status_code == 200
     following_after_block = client.get('/dashboard?feed=following')
     assert b'Creator only post' not in following_after_block.data
