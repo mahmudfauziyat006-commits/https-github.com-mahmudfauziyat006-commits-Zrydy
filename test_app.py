@@ -1,6 +1,7 @@
 from app import app
 
 app.config['TESTING'] = True
+app.config['RATELIMIT_ENABLED'] = False
 
 
 def test_legacy_submit_data_endpoint_is_disabled():
