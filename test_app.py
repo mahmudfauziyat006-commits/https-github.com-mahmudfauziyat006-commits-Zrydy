@@ -1,5 +1,7 @@
 from app import app
 
+app.config['TESTING'] = True
+
 
 def test_legacy_submit_data_endpoint_is_disabled():
     client = app.test_client()
