@@ -1,4 +1,5 @@
 import os
+import secrets
 import sqlite3
 from functools import wraps
 from pathlib import Path
@@ -17,13 +18,27 @@ except ImportError:
 app = Flask(__name__)
 APP_DIR = Path(__file__).resolve().parent
 UPLOAD_FOLDER = Path(os.environ.get('UPLOAD_PATH', str(APP_DIR / 'uploads')))
-UPLOAD_FOLDER.mkdir(exist_ok=True)
+PRIVATE_UPLOAD_FOLDER = Path(os.environ.get('PRIVATE_UPLOAD_PATH', str(APP_DIR / 'private_uploads')))
+UPLOAD_FOLDER.mkdir(parents=True, exist_ok=True)
+PRIVATE_UPLOAD_FOLDER.mkdir(parents=True, exist_ok=True)
+
+production_mode = os.environ.get('APP_ENV', '').lower() == 'production' or bool(os.environ.get('RENDER'))
+secret_key = os.environ.get('SECRET_KEY', '').strip()
+if production_mode and len(secret_key) < 32:
+    raise RuntimeError('SECRET_KEY must be configured with at least 32 characters in production')
 
 app.config['DATABASE'] = os.environ.get('DATABASE_PATH', str(APP_DIR / 'social_media.db'))
 app.config['DATABASE_URL'] = os.environ.get('DATABASE_URL', '').strip()
-app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'local-development-secret-key')
+app.config['SECRET_KEY'] = secret_key or secrets.token_hex(32)
+app.config['SESSION_COOKIE_NAME'] = 'zrydy_session'
+app.config['SESSION_COOKIE_HTTPONLY'] = True
+app.config['SESSION_COOKIE_SECURE'] = production_mode
+app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+app.config['PERMANENT_SESSION_LIFETIME'] = 60 * 60 * 12
+app.config['SESSION_REFRESH_EACH_REQUEST'] = False
 app.config['UPLOAD_FOLDER'] = str(UPLOAD_FOLDER)
-app.config['MAX_CONTENT_LENGTH'] = 200 * 1024 * 1024
+app.config['PRIVATE_UPLOAD_FOLDER'] = str(PRIVATE_UPLOAD_FOLDER)
+app.config['MAX_CONTENT_LENGTH'] = 50 * 1024 * 1024
 app.config['MAX_VIDEO_MINUTES'] = 10
 
 
@@ -124,12 +139,6 @@ def init_postgres_db():
     db.execute("ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_path TEXT DEFAULT ''")
     db.execute("ALTER TABLE messages ADD COLUMN IF NOT EXISTS media_type TEXT DEFAULT 'text'")
     db.execute('ALTER TABLE messages ADD COLUMN IF NOT EXISTS is_read INTEGER NOT NULL DEFAULT 0')
-    admin = db.execute('SELECT id FROM users WHERE username = ?', ('admin',)).fetchone()
-    if admin is None:
-        db.execute(
-            'INSERT INTO users (full_name, username, email, password_hash, bio, profile_picture, is_admin) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            ('System Admin', 'admin', 'admin@zrydy.com', generate_password_hash('admin123'), 'Welcome to Zrydy', '', 1),
-        )
     db.commit()
 
 
@@ -265,12 +274,6 @@ def init_db():
             is_read INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )''')
 
-        admin = db.execute('SELECT id FROM users WHERE username = ?', ('admin',)).fetchone()
-        if admin is None:
-            db.execute(
-                'INSERT INTO users (full_name, username, email, password_hash, bio, profile_picture, is_admin) VALUES (?, ?, ?, ?, ?, ?, ?)',
-                ('System Admin', 'admin', 'admin@zrydy.com', generate_password_hash('admin123'), 'Welcome to Zrydy', '', 1),
-            )
         db.commit()
 
 
@@ -432,7 +435,36 @@ def notifications():
 
 @app.route('/uploads/<path:filename>')
 def uploaded_file(filename):
+    safe_filename = secure_filename(filename)
+    if not safe_filename or safe_filename != filename:
+        return ('Not found', 404)
+    # Message attachments are private and must use the authenticated route.
+    message_media = get_db().execute(
+        'SELECT 1 FROM messages WHERE media_path = ? LIMIT 1', (filename,)
+    ).fetchone()
+    if message_media:
+        return ('Not found', 404)
     return send_from_directory(app.config['UPLOAD_FOLDER'], filename)
+
+
+@app.route('/message-uploads/<path:filename>')
+@login_required
+def uploaded_message_file(filename):
+    safe_filename = secure_filename(filename)
+    if not safe_filename or safe_filename != filename:
+        return ('Not found', 404)
+    message = get_db().execute(
+        '''SELECT 1 FROM messages
+           WHERE media_path = ? AND (sender_id = ? OR recipient_id = ?)
+           LIMIT 1''',
+        (filename, session['user_id'], session['user_id']),
+    ).fetchone()
+    if message is None:
+        return ('Not found', 404)
+    return send_from_directory(
+        app.config['PRIVATE_UPLOAD_FOLDER'], filename,
+        as_attachment=True, max_age=0,
+    )
 
 
 @app.route('/')
@@ -455,6 +487,10 @@ def signup():
             flash('Please fill in all fields.', 'error')
             return render_template('index.html')
 
+        if len(password) < 12 or len(password) > 128:
+            flash('Your password must be between 12 and 128 characters.', 'error')
+            return render_template('index.html')
+
         if password != confirm_password:
             flash('Passwords do not match.', 'error')
             return render_template('index.html')
@@ -469,18 +505,18 @@ def signup():
             return render_template('index.html')
 
         db = get_db()
-        is_admin = db.execute('SELECT COUNT(*) FROM users').fetchone()[0] == 0
         db.execute(
             'INSERT INTO users (full_name, username, email, password_hash, bio, profile_picture, is_admin) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            (full_name, username, email, generate_password_hash(password), 'New to Zrydy', '', 1 if is_admin else 0),
+            (full_name, username, email, generate_password_hash(password), 'New to Zrydy', '', 0),
         )
         db.commit()
 
         user = get_user_by_username(username)
         session.clear()
+        session.permanent = True
         session['user_id'] = user['id']
         session['username'] = user['username']
-        session['is_admin'] = bool(user['is_admin'])
+        session['is_admin'] = False
         flash('Registration successful!', 'success')
         return redirect(url_for('dashboard'))
 
@@ -496,6 +532,7 @@ def login():
         user = get_user_by_username(username)
         if user and check_password_hash(user['password_hash'], password):
             session.clear()
+            session.permanent = True
             session['user_id'] = user['id']
             session['username'] = user['username']
             session['is_admin'] = bool(user['is_admin'])
@@ -509,30 +546,14 @@ def login():
 
 @app.route('/forgot-password', methods=['GET', 'POST'])
 def forgot_password():
+    # Never allow password changes based only on a public username.
+    # A verified email reset flow must be configured before enabling resets.
     if request.method == 'POST':
-        username = request.form.get('username', '').strip()
-        new_password = request.form.get('new_password', '')
-        confirm_password = request.form.get('confirm_password', '')
-
-        if not username or not new_password:
-            flash('Please enter a username and a new password.', 'error')
-            return render_template('forgot_password.html')
-
-        if new_password != confirm_password:
-            flash('Passwords do not match.', 'error')
-            return render_template('forgot_password.html')
-
-        user = get_user_by_username(username)
-        if not user:
-            flash('User not found.', 'error')
-            return render_template('forgot_password.html')
-
-        db = get_db()
-        db.execute('UPDATE users SET password_hash = ? WHERE id = ?', (generate_password_hash(new_password), user['id']))
-        db.commit()
-        flash('Password updated successfully. Please log in.', 'success')
-        return redirect(url_for('login'))
-
+        return (
+            'Password reset is temporarily unavailable. Contact Zrydy support '
+            'through the verified support channel.',
+            410,
+        )
     return render_template('forgot_password.html')
 
 
@@ -748,11 +769,20 @@ def conversation(user_id):
         media_path = ''
         media_type = 'text'
         if media and media.filename:
-            filename = secure_filename(media.filename)
-            media_path = filename
-            extension = Path(filename).suffix.lower()
-            media_type = 'image' if extension in ('.png', '.jpg', '.jpeg', '.gif', '.webp') else 'video' if extension in ('.mp4', '.mov', '.webm', '.avi') else 'audio' if extension in ('.mp3', '.wav', '.ogg', '.m4a') else 'file'
-            media.save(UPLOAD_FOLDER / filename)
+            original_name = secure_filename(media.filename)
+            extension = Path(original_name).suffix.lower()
+            allowed = {
+                '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.gif': 'image', '.webp': 'image',
+                '.mp4': 'video', '.mov': 'video', '.webm': 'video', '.avi': 'video',
+                '.mp3': 'audio', '.wav': 'audio', '.ogg': 'audio', '.m4a': 'audio',
+                '.pdf': 'file', '.txt': 'file', '.doc': 'file', '.docx': 'file',
+            }
+            media_type = allowed.get(extension, '')
+            if not media_type:
+                flash('Unsupported attachment type.', 'error')
+                return redirect(url_for('conversation', user_id=user_id))
+            media_path = f"{secrets.token_hex(16)}{extension}"
+            media.save(PRIVATE_UPLOAD_FOLDER / media_path)
         if body or media_path:
             db.execute(
                 'INSERT INTO messages (sender_id, recipient_id, body, media_path, media_type, is_read) VALUES (?, ?, ?, ?, ?, 0)',
@@ -835,11 +865,18 @@ def create_post():
         media_path = ''
         media_type = 'text'
         if media and media.filename:
-            filename = secure_filename(media.filename)
-            media_path = filename
-            media_type = 'image' if filename.lower().endswith(('.png', '.jpg', '.jpeg', '.gif', '.webp')) else 'video' if filename.lower().endswith(('.mp4', '.mov', '.avi', '.webm', '.mkv')) else 'file'
-            file_path = UPLOAD_FOLDER / filename
-            media.save(file_path)
+            original_name = secure_filename(media.filename)
+            extension = Path(original_name).suffix.lower()
+            allowed = {
+                '.png': 'image', '.jpg': 'image', '.jpeg': 'image', '.gif': 'image', '.webp': 'image',
+                '.mp4': 'video', '.mov': 'video', '.avi': 'video', '.webm': 'video', '.mkv': 'video',
+            }
+            media_type = allowed.get(extension, '')
+            if not media_type:
+                flash('Posts support image and video files only.', 'error')
+                return redirect(url_for('create_post'))
+            media_path = f"{secrets.token_hex(16)}{extension}"
+            media.save(UPLOAD_FOLDER / media_path)
 
         db = get_db()
         db.execute(
