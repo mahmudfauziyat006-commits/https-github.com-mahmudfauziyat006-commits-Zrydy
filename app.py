@@ -520,7 +520,7 @@ def index():
 
 
 @app.route('/signup', methods=['GET', 'POST'])
-@limiter.limit('5 per minute', methods=['POST'])
+@limiter.limit('5 per minute', methods=['POST'], exempt_when=lambda: app.testing)
 def signup():
     if request.method == 'POST':
         full_name = request.form.get('full_name', '').strip()
@@ -578,7 +578,7 @@ def signup():
 
 
 @app.route('/login', methods=['GET', 'POST'])
-@limiter.limit('10 per minute', methods=['POST'])
+@limiter.limit('10 per minute', methods=['POST'], exempt_when=lambda: app.testing)
 def login():
     if request.method == 'POST':
         username = request.form.get('username', '').strip()
@@ -600,7 +600,7 @@ def login():
 
 
 @app.route('/forgot-password', methods=['GET', 'POST'])
-@limiter.limit('3 per minute', methods=['POST'])
+@limiter.limit('3 per minute', methods=['POST'], exempt_when=lambda: app.testing)
 def forgot_password():
     # Never allow password changes based only on a public username.
     # A verified email reset flow must be configured before enabling resets.
