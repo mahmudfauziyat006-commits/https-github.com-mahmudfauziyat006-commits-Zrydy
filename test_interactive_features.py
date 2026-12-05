@@ -20,8 +20,8 @@ def signup(client, full_name, username, email):
         'full_name': full_name,
         'username': username,
         'email': email,
-        'password': 'secret123',
-        'confirm_password': 'secret123',
+        'password': 'secret123456',
+        'confirm_password': 'secret123456',
     }, follow_redirects=True)
 
 
@@ -81,7 +81,7 @@ def test_unread_notification_and_media_message(client):
     client.get('/logout')
     signup(client, 'Receiver User', 'receiver', 'receiver@example.com')
     client.get('/logout')
-    client.post('/login', data={'username': 'sender', 'password': 'secret123'})
+    client.post('/login', data={'username': 'sender', 'password': 'secret123456'})
 
     response = client.post(
         '/messages/3',
@@ -92,7 +92,7 @@ def test_unread_notification_and_media_message(client):
     assert response.status_code == 200
 
     client.get('/logout')
-    client.post('/login', data={'username': 'receiver', 'password': 'secret123'})
+    client.post('/login', data={'username': 'receiver', 'password': 'secret123456'})
     notification = client.get('/notifications')
     assert notification.status_code == 200
     assert notification.json['count'] == 1
@@ -110,13 +110,13 @@ def test_follow_notification_feed_modes_and_block(client):
     follow = client.post('/user/2/follow', follow_redirects=True)
     assert follow.status_code == 200
     client.get('/logout')
-    client.post('/login', data={'username': 'creator', 'password': 'secret123'})
+    client.post('/login', data={'username': 'creator', 'password': 'secret123456'})
     alerts = client.get('/notifications').json
     assert alerts['count'] == 1
     assert 'following' in alerts['notifications'][0]['body']
 
     client.get('/logout')
-    client.post('/login', data={'username': 'follower', 'password': 'secret123'})
+    client.post('/login', data={'username': 'follower', 'password': 'secret123456'})
     following = client.get('/dashboard?feed=following')
     assert b'Creator only post' in following.data
 
