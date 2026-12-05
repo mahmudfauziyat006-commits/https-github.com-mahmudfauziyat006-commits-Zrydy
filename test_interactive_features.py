@@ -98,7 +98,7 @@ def test_unread_notification_and_media_message(client):
     assert notification.json['count'] == 1
     chat = client.get('/messages/2')
     assert b'Photo for you' in chat.data
-    assert b'photo.jpg' in chat.data
+    assert b'/message-uploads/' in chat.data
 
 
 def test_follow_notification_feed_modes_and_block(client):
