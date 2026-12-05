@@ -32,7 +32,7 @@ def test_signup_and_login_flow(client):
     assert signup.status_code == 200
     assert b'dashboard' in signup.data.lower()
 
-    client.get('/logout')
+    client.post('/logout')
 
     login = client.post(
         '/login',
@@ -59,7 +59,7 @@ def test_logout_then_login_accepts_username_case(client):
         },
         follow_redirects=True,
     )
-    logout = client.get('/logout')
+    logout = client.post('/logout')
     assert logout.status_code == 302
 
     login = client.post(
