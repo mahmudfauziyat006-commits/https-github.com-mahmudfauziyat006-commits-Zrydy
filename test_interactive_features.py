@@ -106,6 +106,7 @@ def test_follow_notification_feed_modes_and_block(client):
     client.post('/create-post', data={'caption': 'Creator only post'}, follow_redirects=True)
     client.post('/logout')
     signup(client, 'Follower User', 'follower', 'follower@example.com')
+    client.post('/create-post', data={'caption': 'Follower private post'}, follow_redirects=True)
 
     follow = client.post('/user/1/follow', follow_redirects=True)
     assert follow.status_code == 200
@@ -124,6 +125,13 @@ def test_follow_notification_feed_modes_and_block(client):
     assert blocked.status_code == 200
     following_after_block = client.get('/dashboard?feed=following')
     assert b'Creator only post' not in following_after_block.data
+    blocked_chat = client.get('/messages/1')
+    assert blocked_chat.status_code == 404
+
+    client.post('/logout')
+    client.post('/login', data={'username': 'creator', 'password': 'secret123456'})
+    reciprocal_feed = client.get('/dashboard')
+    assert b'Follower private post' not in reciprocal_feed.data
 
 
 def test_conversation_can_be_deleted(client):
