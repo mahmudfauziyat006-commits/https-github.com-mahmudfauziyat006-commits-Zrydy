@@ -24,7 +24,7 @@
             <a href="{{ url_for('profile') }}">Profile</a>
             <button type="button" class="theme-toggle" id="theme-toggle">Dark mode</button>
             {% if session.get('is_admin') %}<a href="{{ url_for('admin') }}">Admin</a>{% endif %}
-            <a href="{{ url_for('logout') }}">Log out</a>
+            <form method="POST" action="{{ url_for('logout') }}" class="logout-form"><button type="submit" class="nav-link-button">Log out</button></form>
         </div>
     </nav>
 
@@ -97,7 +97,7 @@
                     {% endfor %}
                 </section>
             {% endif %}
-            <p class="upload-note">Maximum video upload length: 10 minutes (up to 200 MB).</p>
+            <p class="upload-note">Maximum video upload length: 10 minutes (up to 50 MB).</p>
 
             {% for post in posts %}
                 <article class="post-card">

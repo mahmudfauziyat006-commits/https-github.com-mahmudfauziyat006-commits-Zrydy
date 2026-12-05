@@ -8,6 +8,7 @@ from app import app
 @pytest.fixture
 def client(tmp_path):
     app.config['TESTING'] = True
+    app.config['RATELIMIT_ENABLED'] = False
     app.config['DATABASE'] = str(tmp_path / 'users.db')
     app.config['SECRET_KEY'] = 'test-secret-key'
     from app import init_db
@@ -32,7 +33,7 @@ def test_signup_and_login_flow(client):
     assert signup.status_code == 200
     assert b'dashboard' in signup.data.lower()
 
-    client.get('/logout')
+    client.post('/logout')
 
     login = client.post(
         '/login',
@@ -59,7 +60,7 @@ def test_logout_then_login_accepts_username_case(client):
         },
         follow_redirects=True,
     )
-    logout = client.get('/logout')
+    logout = client.post('/logout')
     assert logout.status_code == 302
 
     login = client.post(

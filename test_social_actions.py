@@ -2,6 +2,9 @@ import io
 
 from app import app
 
+app.config['TESTING'] = True
+app.config['RATELIMIT_ENABLED'] = False
+
 
 def test_like_and_comment_are_supported():
     client = app.test_client()
