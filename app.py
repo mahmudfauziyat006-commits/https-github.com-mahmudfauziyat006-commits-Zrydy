@@ -904,17 +904,7 @@ def create_post():
 
 @app.route('/submit-data', methods=['POST'])
 def submit_data():
-    name = request.form.get('name', '').strip()
-    username = request.form.get('username', '').strip()
-    email = request.form.get('email', '').strip()
-    user_input = request.form.get('user_input', '').strip()
-
-    save_path = APP_DIR / 'users.txt'
-    with save_path.open('a', encoding='utf-8') as f:
-        f.write(f'{name}|{username}|{email}|{user_input}
-')
-
-    return render_template('success.html', name=name, username=username, email=email, user_input=user_input)
+    return ('This legacy data-submission endpoint is disabled. Use the account signup form.', 410)
 
 
 @app.route('/profile', methods=['GET', 'POST'])
