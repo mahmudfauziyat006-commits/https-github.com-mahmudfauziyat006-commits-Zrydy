@@ -537,7 +537,7 @@ def signup():
             flash('Use a name of 80 characters or fewer and a username of 3-30 letters, numbers, dots, or underscores.', 'error')
             return render_template('index.html')
 
-        if len(email) > 254 or not re.fullmatch(r'[^@\\s]+@[^@\\s]+\\.[^@\\s]+', email):
+        if len(email) > 254 or not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email):
             flash('Enter a valid email address.', 'error')
             return render_template('index.html')
 
