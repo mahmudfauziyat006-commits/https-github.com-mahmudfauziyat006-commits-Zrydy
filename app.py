@@ -2,6 +2,7 @@ import os
 import os
 import secrets
 import sqlite3
+from urllib.parse import urlsplit
 from functools import wraps
 from pathlib import Path
 
@@ -41,6 +42,18 @@ app.config['UPLOAD_FOLDER'] = str(UPLOAD_FOLDER)
 app.config['PRIVATE_UPLOAD_FOLDER'] = str(PRIVATE_UPLOAD_FOLDER)
 app.config['MAX_CONTENT_LENGTH'] = 50 * 1024 * 1024
 app.config['MAX_VIDEO_MINUTES'] = 10
+
+
+@app.before_request
+def enforce_same_origin_for_state_changes():
+    if app.testing or request.method in {'GET', 'HEAD', 'OPTIONS', 'TRACE'}:
+        return None
+    origin = request.headers.get('Origin')
+    referer = request.headers.get('Referer')
+    source = urlsplit(origin) if origin else (urlsplit(referer) if referer else None)
+    if source is None or source.scheme not in {'http', 'https'} or source.netloc.lower() != request.host.lower():
+        return ('Cross-origin or unverifiable request rejected.', 403)
+    return None
 
 
 class PostgresDatabase:
@@ -347,11 +360,15 @@ def get_feed_posts(query='', feed_mode='for_you'):
     search = f'%{query.strip()}%'
     user_id = session.get('user_id', 0)
     following_clause = "" if feed_mode != 'following' else 'AND (p.user_id = ? OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = ? AND f.followed_id = p.user_id))'
-    blocked_clause = 'AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = ? AND b.blocked_id = p.user_id)'
+    blocked_clause = '''AND NOT EXISTS (
+            SELECT 1 FROM blocks b
+            WHERE (b.blocker_id = ? AND b.blocked_id = p.user_id)
+               OR (b.blocker_id = p.user_id AND b.blocked_id = ?)
+        )'''
     parameters = [query.strip(), search, search, search]
     if feed_mode == 'following':
         parameters.extend([user_id, user_id])
-    parameters.append(user_id)
+    parameters.extend([user_id, user_id])
     rows = db.execute(
         '''
         SELECT p.*,
@@ -379,12 +396,12 @@ def search_users(query):
         SELECT id, full_name, username, bio, profile_picture
         FROM users
                 WHERE id != ?
-                    AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = ? AND b.blocked_id = users.id)
+                    AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = ? AND b.blocked_id = users.id) OR (b.blocker_id = users.id AND b.blocked_id = ?))
                     AND (? = '' OR full_name LIKE ? OR username LIKE ?)
         ORDER BY username
         LIMIT 25
         ''',
-                (session['user_id'], session['user_id'], query.strip(), search, search),
+                (session['user_id'], session['user_id'], session['user_id'], query.strip(), search, search),
     ).fetchall()
 
 
@@ -453,7 +470,9 @@ def uploaded_file(filename):
     ).fetchone()
     if message_media:
         return ('Not found', 404)
-    return send_from_directory(app.config['UPLOAD_FOLDER'], filename)
+    response = send_from_directory(app.config['UPLOAD_FOLDER'], filename)
+    response.headers['X-Content-Type-Options'] = 'nosniff'
+    return response
 
 
 @app.route('/message-uploads/<path:filename>')
@@ -613,6 +632,9 @@ def toggle_follow(user_id):
     if user_id == session['user_id'] or get_user_by_id(user_id) is None:
         return redirect(request.referrer or url_for('dashboard'))
     db = get_db()
+    if db.execute('SELECT 1 FROM blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)', (session['user_id'], user_id, user_id, session['user_id'])).fetchone():
+        flash('This action is unavailable because one of these accounts has blocked the other.', 'error')
+        return redirect(request.referrer or url_for('dashboard'))
     existing = db.execute('SELECT 1 FROM follows WHERE follower_id = ? AND followed_id = ?', (session['user_id'], user_id)).fetchone()
     if existing:
         db.execute('DELETE FROM follows WHERE follower_id = ? AND followed_id = ?', (session['user_id'], user_id))
@@ -626,7 +648,7 @@ def toggle_follow(user_id):
 @app.route('/user/<int:user_id>/block', methods=['POST'])
 @login_required
 def toggle_block(user_id):
-    if user_id == session['user_id']:
+    if user_id == session['user_id'] or get_user_by_id(user_id) is None:
         return redirect(request.referrer or url_for('dashboard'))
     db = get_db()
     existing = db.execute('SELECT 1 FROM blocks WHERE blocker_id = ? AND blocked_id = ?', (session['user_id'], user_id)).fetchone()
@@ -714,9 +736,24 @@ def create_group():
         'INSERT INTO groups (name, owner_id) VALUES (?, ?) RETURNING id',
         (name, session['user_id']),
     ).fetchone()
+    eligible_members = []
+    for candidate_id in member_ids:
+        if candidate_id == session['user_id']:
+            eligible_members.append((group['id'], candidate_id))
+            continue
+        allowed = db.execute(
+            '''SELECT id FROM users u WHERE id = ? AND NOT EXISTS (
+                SELECT 1 FROM blocks b WHERE
+                (b.blocker_id = ? AND b.blocked_id = u.id) OR
+                (b.blocker_id = u.id AND b.blocked_id = ?)
+            )''',
+            (candidate_id, session['user_id'], session['user_id']),
+        ).fetchone()
+        if allowed:
+            eligible_members.append((group['id'], candidate_id))
     db.executemany(
         'INSERT INTO group_members (group_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING',
-        [(group['id'], user_id) for user_id in member_ids],
+        eligible_members,
     )
     db.commit()
     flash('Group created.', 'success')
@@ -775,6 +812,12 @@ def conversation(user_id):
         return redirect(url_for('messages'))
 
     db = get_db()
+    blocked = db.execute(
+        'SELECT 1 FROM blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)',
+        (session['user_id'], user_id, user_id, session['user_id']),
+    ).fetchone()
+    if blocked:
+        return ('Conversation unavailable.', 404)
     if request.method == 'POST':
         body = request.form.get('body', '').strip()
         media = request.files.get('media')
@@ -946,7 +989,11 @@ def profile():
 
         profile_image = user['profile_picture']
         if profile_picture and profile_picture.filename:
-            filename = secure_filename(profile_picture.filename)
+            extension = Path(secure_filename(profile_picture.filename)).suffix.lower()
+            if extension not in {'.png', '.jpg', '.jpeg', '.gif', '.webp'}:
+                flash('Profile pictures must be PNG, JPG, GIF, or WebP images.', 'error')
+                return render_template('profile.html', user=user, posts=[])
+            filename = f"{secrets.token_hex(16)}{extension}"
             profile_image = filename
             profile_picture.save(UPLOAD_FOLDER / filename)
 
@@ -1059,7 +1106,8 @@ def developers_page():
     return info_page('Developers', 'Developers', 'Zrydy is designed to support mobile, messaging, posts, and camera features.')
 
 
-@app.route('/logout')
+@app.route('/logout', methods=['POST'])
+@login_required
 def logout():
     session.clear()
     return redirect(url_for('login'))
