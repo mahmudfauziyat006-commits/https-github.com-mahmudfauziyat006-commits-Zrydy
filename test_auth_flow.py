@@ -101,19 +101,18 @@ def test_new_accounts_are_not_admin(client):
 
 
 def test_profile_page_shows_user_data(client):
-    client.post(
-        '/login',
-        data={
-            'username': 'admin',
-            'password': 'admin123',
-        },
-        follow_redirects=True,
-    )
+    client.post('/signup', data={
+        'full_name': 'Profile User',
+        'username': 'profileuser',
+        'email': 'profile@example.com',
+        'password': 'strong-password-123',
+        'confirm_password': 'strong-password-123',
+    }, follow_redirects=True)
 
     response = client.get('/profile')
     assert response.status_code == 200
     assert b'Profile' in response.data
-    assert b'admin' in response.data.lower()
+    assert b'profileuser' in response.data.lower()
 
 
 def test_forgot_password_is_disabled_until_verified_reset_is_available(client):
