@@ -73,7 +73,7 @@ def test_profile_picture_is_saved_and_rendered(client):
         follow_redirects=True,
     )
     assert response.status_code == 200
-    assert b'avatar.jpg' in response.data
+    assert b'/uploads/' in response.data and b'avatar.jpg' not in response.data
     assert b'profile-image' in response.data
 
 
