@@ -2,6 +2,8 @@ import io
 
 from app import app
 
+app.config['TESTING'] = True
+
 
 def test_like_and_comment_are_supported():
     client = app.test_client()
